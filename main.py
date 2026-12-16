@@ -339,7 +339,7 @@ class TodoRow(tk.Frame):
         return "break"
 
     def _on_backspace(self, _event=None):
-        """On an empty row, Backspace deletes the current row (keeping at least 1 row)."""
+        """Backspace can remove an empty row only above the default row count."""
         if self.live_text.has_preedit():
             return "break"
         if self.var.get() == "":
@@ -898,7 +898,7 @@ class MujiTodoApp:
         return row
 
     def delete_row(self, row: TodoRow):
-        if len(self.rows) <= 1:
+        if len(self.rows) <= DEFAULT_ROW_COUNT:
             return
         idx = self.rows.index(row)
         self.rows.pop(idx)
