@@ -155,9 +155,11 @@ class TodoRow(tk.Frame):
         self.completion_line._skip_material = True
 
         # Bindings
+        self._reveal_on_focus = False
         self.entry.bind("<FocusIn>", self._on_focus_in)
         self.entry.bind("<FocusOut>", self._on_focus_out)
         self.entry.bind("<Return>", self._on_return)
+        self.entry.bind("<Shift-Return>", lambda event: self._on_return(event, insert=True))
         self.entry.bind("<BackSpace>", self._on_backspace)
         self.entry.bind("<Up>", self._on_arrow_up)
         self.entry.bind("<Down>", self._on_arrow_down)
@@ -246,7 +248,8 @@ class TodoRow(tk.Frame):
                                          tags="completed_strike")
         tk.Misc.lift(self.completion_line)
 
-    def focus_entry(self):
+    def focus_entry(self, *, reveal=False):
+        self._reveal_on_focus = reveal
         if self.app.theme == "newjeans":
             self.entry.configure(bg=ROLE_COLORS[self.character_index])
             self._place_editor()
@@ -309,6 +312,9 @@ class TodoRow(tk.Frame):
         self.app.schedule_save()
 
     def _on_focus_in(self, _event=None):
+        if self._reveal_on_focus:
+            self._reveal_on_focus = False
+            self.app.root.after_idle(self.app._reveal_inserted_row, self)
         self.underline.configure(bg=self.app.colors["LINE_FOCUS"])
         if self.app.theme == "newjeans":
             self._draw_text_preview()
@@ -325,17 +331,13 @@ class TodoRow(tk.Frame):
         self._draw_bubble()
         self.app.schedule_save()
 
-    def _on_return(self, _event=None):
-        """On an empty row, Enter creates a new row below.
-        On a non-empty row, Enter moves to the next row or creates one if at the end."""
-        idx = self.app.rows.index(self)
-        if self.var.get() == "":
-            self.app.insert_row(idx + 1, focus=True)
+    def _on_return(self, _event=None, *, insert=False):
+        """Shift+Enter always inserts below. Enter can reuse the next row."""
+        next_index = self.app.rows.index(self) + 1
+        if insert or not self.var.get() or next_index == len(self.app.rows):
+            self.app.insert_row(next_index, focus=True)
         else:
-            if idx + 1 < len(self.app.rows):
-                self.app.focus_row(idx + 1)
-            else:
-                self.app.insert_row(idx + 1, focus=True)
+            self.app.focus_row(next_index)
         return "break"
 
     def _on_backspace(self, _event=None):
@@ -893,9 +895,23 @@ class MujiTodoApp:
         self._repack_rows()
         self._update_window_size()
         if focus:
-            row.focus_entry()
+            row.focus_entry(reveal=True)
         self.schedule_save()
         return row
+
+    def _reveal_inserted_row(self, row: TodoRow):
+        """Scroll just enough to show the new editor after Tk lays out the rows."""
+        if row not in self.rows or self.root.focus_get() is not row.entry:
+            return
+        canvas = self.scroll_canvas
+        top = canvas.canvasy(0)
+        height = canvas.winfo_height()
+        y = row.winfo_y()
+        bottom = y + row.winfo_height()
+        if y < top or bottom > top + height:
+            target = y if y < top else bottom - height
+            canvas.yview_moveto(target / self.list_frame.winfo_height())
+            self.material.schedule()
 
     def delete_row(self, row: TodoRow):
         if len(self.rows) <= DEFAULT_ROW_COUNT:
